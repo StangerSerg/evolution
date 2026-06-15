@@ -4,6 +4,7 @@ import random
 from typing import TYPE_CHECKING
 
 from core.base_engine import BaseEvolutionEngine
+from core.models import Organism
 
 if TYPE_CHECKING:
     from core.world_state import WorldState
@@ -60,13 +61,14 @@ class MicrobeEngine(BaseEvolutionEngine):
                 self._cannibal_hunt(ws, organism)
 
             # Деление
-            if organism.energy >= 24:
+            if (organism.energy + organism.reserve) >= 24:
                 self._divide(ws, organism, events)
 
             # Смерть
             if organism.energy <= 0:
-                self._kill(ws, organism, 'starvation')
-                events.append({'type': 'death', 'cause': 'starvation', 'id': organism.id})
+                if not self._check_accumulator(organism):
+                    self._kill(ws, organism, 'starvation')
+                    events.append({'type': 'death', 'cause': 'starvation', 'id': organism.id})
             elif (hour - organism.birth_hour) >= organism.max_age:
                 self._kill(ws, organism, 'old_age')
                 events.append({'type': 'death', 'cause': 'old_age', 'id': organism.id})
@@ -186,15 +188,24 @@ class MicrobeEngine(BaseEvolutionEngine):
                 self._hunt_dead(ws, organism, efficiency=0.7)
 
     def _hunt_living(self, ws: WorldState, organism, efficiency: float) -> bool:
-        """Охота на живого"""
-        prey_list = [
+        all_prey = [
             o for o in ws.get_organisms_in_cell(organism.cell.x, organism.cell.y)
             if o.alive and o.id != organism.id
         ]
-        if not prey_list:
+        if not all_prey:
             return False
 
-        prey = random.choice(prey_list)
+        # Приоритет: не-каннибалы
+        non_cannibal_prey = [o for o in all_prey if not o.is_cannibal]
+
+        if non_cannibal_prey:
+            # Выбираем самого жирного среди не-каннибалов
+            prey = max(non_cannibal_prey, key=lambda o: o.energy)
+        else:
+            # Нечего есть — дерёмся с другим каннибалом
+            prey = random.choice(all_prey)
+            efficiency *= 0.5  # Бой с равным — меньше выгоды
+
         organism.energy += prey.energy * efficiency
         organism.save()
         self._kill(ws, prey, 'cannibalism')
@@ -219,6 +230,13 @@ class MicrobeEngine(BaseEvolutionEngine):
         """Деление микроба"""
         from core.models import Organism
 
+        # спец логика для аккумуляторов
+        current_energy = parent.energy
+        if parent.trait == 5 and current_energy < 24:
+            needed_energy = 24 - current_energy
+            parent.energy += needed_energy
+            parent.reserve -= needed_energy
+
         parent.energy /= 2
         parent.save()
 
@@ -226,6 +244,7 @@ class MicrobeEngine(BaseEvolutionEngine):
             cell=parent.cell,
             organism_type='microbe',
             energy=parent.energy,
+            reserve = parent.reserve if parent.trait == 5 else 0,
             birth_hour=ws.hour,
             max_age=random.randint(24, 72),
             run_id=ws.run_id,
@@ -310,26 +329,117 @@ class MicrobeEngine(BaseEvolutionEngine):
                     break
 
     def _migrate_herbivore(self, ws: WorldState, organism, water_neighbors: list):
-        """Миграция не-каннибала: ищет где питательнее"""
-        current_nutrients = organism.cell.nutrients
-        better = [n for n in water_neighbors if n.nutrients > current_nutrients]
+        """Миграция не-каннибала: ищет где питательнее И безопаснее"""
+        current = organism.cell
 
-        if better:
-            target = random.choice(better)
-            delta = target.nutrients - current_nutrients
-            if random.random() < (delta / 100.0):
-                self._move_to(ws, organism, target)
+        # Считаем хищников в текущей клетке
+        current_predators = len([
+            o for o in ws.get_organisms_in_cell(current.x, current.y)
+            if o.is_cannibal and o.alive
+        ])
 
-    def _migrate_cannibal(self, ws: WorldState, organism, water_neighbors: list):
-        """Миграция каннибала: ищет где больше добычи"""
-        current_prey = len(ws.get_organisms_in_cell(organism.cell.x, organism.cell.y)) + \
-                       len(ws.get_dead_in_cell(organism.cell.x, organism.cell.y))
+        best_score = -999
+        best_cell = None
 
         for neighbor in water_neighbors:
-            neighbor_prey = len(ws.get_organisms_in_cell(neighbor.x, neighbor.y)) + \
-                            len(ws.get_dead_in_cell(neighbor.x, neighbor.y))
-            delta = neighbor_prey - current_prey
+            # Питательность
+            nutrient_score = neighbor.nutrients
 
+            # Опасность: минус за каждого хищника
+            predators = len([
+                o for o in ws.get_organisms_in_cell(neighbor.x, neighbor.y)
+                if o.is_cannibal and o.alive
+            ])
+            danger_penalty = predators * 10  # каждый хищник — минус 10 к скорингу
+
+            total_score = nutrient_score - danger_penalty
+
+            if total_score > best_score:
+                best_score = total_score
+                best_cell = neighbor
+
+        # Мигрируем только если соседняя клетка лучше
+        current_predator_penalty = current_predators * 10
+        current_score = current.nutrients - current_predator_penalty
+
+        if best_cell and best_score > current_score:
+            delta = best_score - current_score
+            if random.random() < (delta / 100.0):
+                self._move_to(ws, organism, best_cell)
+
+    def _migrate_cannibal(self, ws: WorldState, organism, water_neighbors: list):
+        """Миграция каннибала зависит от модели поведения"""
+
+        if organism.behavior == 'predator':
+            self._migrate_predator(ws, organism, water_neighbors)
+        elif organism.behavior == 'scavenger':
+            self._migrate_scavenger(ws, organism, water_neighbors)
+        else:  # generalist
+            self._migrate_generalist(ws, organism, water_neighbors)
+
+    def _migrate_predator(self, ws: WorldState, organism, water_neighbors: list):
+        """Хищник ищет живых не-каннибалов"""
+        current_prey = len([
+            o for o in ws.get_organisms_in_cell(organism.cell.x, organism.cell.y)
+            if o.alive and not o.is_cannibal
+        ])
+
+        # Нет добычи — уходит сразу
+        if current_prey == 0:
+            if water_neighbors:
+                self._move_to(ws, organism, random.choice(water_neighbors))
+                return
+
+        # Ищет где больше живых
+        for neighbor in water_neighbors:
+            neighbor_prey = len([
+                o for o in ws.get_organisms_in_cell(neighbor.x, neighbor.y)
+                if o.alive and not o.is_cannibal
+            ])
+            delta = neighbor_prey - current_prey
+            if delta > 0 and random.random() < (delta * 15 / 100.0):  # быстрее реагирует
+                self._move_to(ws, organism, neighbor)
+                return
+
+    def _migrate_scavenger(self, ws: WorldState, organism, water_neighbors: list):
+        """Падальщик ищет мёртвых"""
+        current_dead = len(ws.get_dead_in_cell(organism.cell.x, organism.cell.y))
+
+        # Нет падали — уходит сразу
+        if current_dead == 0:
+            if water_neighbors:
+                self._move_to(ws, organism, random.choice(water_neighbors))
+                return
+
+        # Ищет где больше мёртвых
+        for neighbor in water_neighbors:
+            neighbor_dead = len(ws.get_dead_in_cell(neighbor.x, neighbor.y))
+            delta = neighbor_dead - current_dead
+            if delta > 0 and random.random() < (delta * 15 / 100.0):
+                self._move_to(ws, organism, neighbor)
+                return
+
+    def _migrate_generalist(self, ws: WorldState, organism, water_neighbors: list):
+        """Универсал ищет и живых, и мёртвых"""
+        current_total = len([
+            o for o in ws.get_organisms_in_cell(organism.cell.x, organism.cell.y)
+            if o.alive and not o.is_cannibal
+        ]) + len(ws.get_dead_in_cell(organism.cell.x, organism.cell.y))
+
+        # Совсем пусто — уходит
+        if current_total == 0:
+            if water_neighbors:
+                self._move_to(ws, organism, random.choice(water_neighbors))
+                return
+
+        # Ищет где больше всего еды
+        for neighbor in water_neighbors:
+            neighbor_total = len([
+                o for o in ws.get_organisms_in_cell(neighbor.x, neighbor.y)
+                if o.alive and not o.is_cannibal
+            ]) + len(ws.get_dead_in_cell(neighbor.x, neighbor.y))
+
+            delta = neighbor_total - current_total
             if delta > 0 and random.random() < (delta * 10 / 100.0):
                 self._move_to(ws, organism, neighbor)
                 return
@@ -357,3 +467,10 @@ class MicrobeEngine(BaseEvolutionEngine):
             'total_microbes': len(alive),
             'microbes_by_trait': by_trait,
         }
+
+    @staticmethod
+    def _check_accumulator(instance: Organism) -> bool:
+        if instance.trait != 5:
+            return False
+
+        return instance.reserve > 0

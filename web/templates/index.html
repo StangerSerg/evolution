@@ -8,7 +8,7 @@
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body { background: #1a1a2e; color: #eee; font-family: monospace; padding: 20px; display: flex; gap: 20px; }
         .left { flex: 1; }
-        .right { width: 320px; background: #16213e; border-radius: 8px; padding: 15px; position: sticky; top: 20px; height: fit-content; }
+        .right { width: 340px; background: #16213e; border-radius: 8px; padding: 15px; position: sticky; top: 20px; height: fit-content; max-height: 90vh; overflow-y: auto; }
         h1 { margin-bottom: 10px; color: #00ff88; font-size: 20px; }
         h2 { color: #00ccff; font-size: 14px; margin-bottom: 10px; }
         h3 { color: #ffaa00; font-size: 12px; margin-top: 10px; }
@@ -19,23 +19,23 @@
         .cell {
             width: 16px; height: 16px; border: 1px solid #222;
             display: flex; align-items: center; justify-content: center;
-            font-size: 8px; cursor: pointer;
+            font-size: 7px; cursor: pointer;
         }
         .cell.water { background: #1a3a5c; }
         .cell.land { background: #3d2b1f; }
         .cell:hover { border-color: #00ff88; }
         .cell.selected { border: 2px solid #ffaa00; }
         .cell .count { color: #0f0; font-weight: bold; font-size: 7px; }
-        .legend { margin-top: 20px; font-size: 11px; }
-        .legend div { margin: 2px 0; }
-        .organism-card { background: #1a1a2e; border-radius: 4px; padding: 8px; margin: 5px 0; font-size: 11px; }
+        .legend { margin-top: 15px; font-size: 11px; }
+        .organism-card { background: #1a1a2e; border-radius: 4px; padding: 6px; margin: 4px 0; font-size: 10px; }
         .organism-card .trait { color: #ffaa00; }
         .organism-card .energy { color: #00ff88; }
         .organism-card .age { color: #888; }
-        .selected-info { margin-top: 10px; }
-        .no-selection { color: #666; font-size: 11px; margin-top: 10px; }
-        .click-hint { color: #888; font-size: 10px; margin-top: 5px; }
+        .dead-card { background: #2e1a1a; border-radius: 4px; padding: 6px; margin: 4px 0; font-size: 10px; color: #ff6666; }
         .cell-stats { background: #1a1a2e; border-radius: 4px; padding: 8px; margin: 8px 0; font-size: 11px; }
+        .loading { color: #888; font-size: 11px; text-align: center; padding: 20px; }
+        .no-selection { color: #666; font-size: 11px; margin-top: 10px; }
+        .section-title { color: #aaa; font-size: 11px; margin-top: 12px; border-top: 1px solid #333; padding-top: 8px; }
     </style>
 </head>
 <body>
@@ -56,13 +56,7 @@
                     data-y="{{ y }}"
                     onclick="selectCell({{ x }}, {{ y }})"
                     id="cell-{{ x }}-{{ y }}">
-                        {% for c in cells %}
-                            {% if c.x == x and c.y == y %}
-                                {% if c.organisms.exists %}
-                                    <span class="count">{{ c.organisms.count }}</span>
-                                {% endif %}
-                            {% endif %}
-                        {% endfor %}
+                        <span class="count" id="count-{{ x }}-{{ y }}"></span>
                     </div>
                 {% endfor %}
             </div>
@@ -70,7 +64,7 @@
         </div>
         <div class="legend">
             <div>🟦 Вода &nbsp; 🟫 Суша &nbsp; 🟢 Цифра = организмы</div>
-            <div class="click-hint">🖱 Кликни на ячейку для подробностей</div>
+            <div style="color:#888;">🖱 Кликни на ячейку для деталей</div>
         </div>
     </div>
 
@@ -91,55 +85,71 @@
     </div>
 
     <script>
-        const cellData = {{ cell_data_json|safe }};
-        const cellInfo = {{ cell_info_json|safe }};
+        const cellCounts = {{ cell_counts_json|safe }};
+
+        // Заполняем числа на карте
+        for (const [key, count] of Object.entries(cellCounts)) {
+            const [x, y] = key.split(',');
+            const el = document.getElementById('count-' + x + '-' + y);
+            if (el && count > 0) el.textContent = count;
+        }
 
         function selectCell(x, y) {
             document.querySelectorAll('.cell').forEach(el => el.classList.remove('selected'));
-
             const el = document.getElementById('cell-' + x + '-' + y);
             if (el) el.classList.add('selected');
 
             const info = document.getElementById('selected-info');
-            const key = x + ',' + y;
-            const organisms = cellData[key] || [];
-            const cinfo = cellInfo[key] || {};
+            info.innerHTML = '<div class="loading">Загрузка...</div>';
 
-            const terrainName = cinfo.terrain === 'water' ? 'Вода' : 'Суша';
-            const terrainIcon = cinfo.terrain === 'water' ? '🟦' : '🟫';
-            const nutrients = cinfo.nutrients || 0;
+            fetch('/api/cell/' + x + '/' + y + '/')
+                .then(r => r.json())
+                .then(data => {
+                    const terrainName = data.terrain === 'water' ? 'Вода' : 'Суша';
+                    const terrainIcon = data.terrain === 'water' ? '🟦' : '🟫';
 
-            let html = '<h3>' + terrainIcon + ' Ячейка (' + x + ', ' + y + ') — ' + terrainName + '</h3>';
-
-            html += '<div class="cell-stats">';
-            html += '<div>🌡️ Питательность: <strong style="color:#00ff88;">' + nutrients.toFixed(1) + '</strong></div>';
-            html += '<div style="color:#888;">Организмов: ' + organisms.length + '</div>';
-            html += '</div>';
-
-            if (organisms.length === 0) {
-                html += '<div style="color:#888;font-size:11px;">Пусто</div>';
-            } else {
-                organisms.forEach(function(org) {
-                    const traitNames = {1: 'Выносливость', 2: 'Быстрый рост', 3: 'Каннибал', 4: 'Синергия', 5: 'Аккумулятор'};
-                    const traitName = traitNames[org.trait] || 'Нет';
-                    const traitIcon = org.trait === 3 ? '🔴' : org.trait === 4 ? '🟡' : org.trait === 1 ? '🛡️' : org.trait === 2 ? '⚡' : org.trait === 5 ? '🔋' : '⚪';
-
-                    html += '<div class="organism-card">';
-                    html += '<div>' + traitIcon + ' <strong>Микроб #' + org.id + '</strong></div>';
-                    html += '<div class="trait">Свойство: ' + traitName + '</div>';
-                    html += '<div class="energy">⚡ Энергия: ' + org.energy.toFixed(1) + '</div>';
-                    if (org.behavior) {
-                        const behavNames = {predator: 'Хищник', scavenger: 'Падальщик', generalist: 'Универсал'};
-                        html += '<div style="color:#ff8888;">🍖 ' + (behavNames[org.behavior] || org.behavior) + '</div>';
-                    }
-                    html += '<div class="age">🎂 Возраст: ' + org.age + 'ч / ' + org.max_age + 'ч</div>';
-                    html += '<div style="font-size:9px;color:#666;">Создан: час ' + org.birth_hour + '</div>';
+                    let html = '<h3>' + terrainIcon + ' Ячейка (' + x + ', ' + y + ') — ' + terrainName + '</h3>';
+                    html += '<div class="cell-stats">';
+                    html += '<div>🌡️ Питательность: <strong style="color:#00ff88;">' + data.nutrients.toFixed(1) + '</strong></div>';
+                    html += '<div>🟢 Живых: ' + data.alive_count + ' | 💀 Мёртвых: ' + data.dead_count + '</div>';
                     html += '</div>';
-                });
-            }
 
-            info.innerHTML = html;
-            info.classList.remove('no-selection');
+                    if (data.alive.length > 0) {
+                        html += '<div class="section-title">🟢 Живые (' + data.alive.length + ')</div>';
+                        data.alive.forEach(org => {
+                            const traitNames = {1: 'Выносливость', 2: 'Быстрый рост', 3: 'Каннибал', 4: 'Синергия', 5: 'Аккумулятор'};
+                            const traitName = traitNames[org.trait] || 'Нет';
+                            const traitIcon = {1:'🛡️',2:'⚡',3:'🔴',4:'🟡',5:'🔋'}[org.trait] || '⚪';
+
+                            html += '<div class="organism-card">';
+                            html += '<div>' + traitIcon + ' <strong>#' + org.id + '</strong> ' + traitName + '</div>';
+                            html += '<div class="energy">⚡ ' + org.energy.toFixed(1) + '</div>';
+                            if (org.behavior) {
+                                const behavNames = {predator:'Хищник', scavenger:'Падальщик', generalist:'Универсал'};
+                                html += '<div style="color:#ff8888;">🍖 ' + behavNames[org.behavior] + '</div>';
+                            }
+                            html += '<div class="age">🎂 ' + org.age + 'ч / ' + org.max_age + 'ч</div>';
+                            html += '</div>';
+                        });
+                    }
+
+                    if (data.dead.length > 0) {
+                        html += '<div class="section-title">💀 Мёртвые (' + data.dead.length + ')</div>';
+                        data.dead.slice(0, 10).forEach(d => {
+                            const traitNames = {1:'Выносливость',2:'Быстрый рост',3:'Каннибал',4:'Синергия',5:'Аккумулятор'};
+                            html += '<div class="dead-card">';
+                            html += '<div>💀 ' + d.type + ' (св-во: ' + (traitNames[d.trait]||'Нет') + ')</div>';
+                            html += '<div>Энергия: ' + d.energy.toFixed(1) + ' | Причина: ' + d.cause + '</div>';
+                            html += '<div style="font-size:9px;">Час смерти: ' + d.hour + '</div>';
+                            html += '</div>';
+                        });
+                        if (data.dead.length > 10) {
+                            html += '<div style="color:#888;font-size:10px;">... и ещё ' + (data.dead.length - 10) + '</div>';
+                        }
+                    }
+
+                    info.innerHTML = html;
+                });
         }
     </script>
 </body>
