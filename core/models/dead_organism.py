@@ -1,6 +1,8 @@
 from django.db import models
 from django.core.validators import MinValueValidator
 
+from core.models import Cell
+
 
 class DeadOrganism(models.Model):
     """Мёртвый организм — падаль для падальщиков"""
@@ -14,6 +16,13 @@ class DeadOrganism(models.Model):
     cause = models.CharField(max_length=20)
     hour_of_death = models.IntegerField(validators=[MinValueValidator(0)])
     eaten = models.BooleanField(default=False)
+    cell = models.ForeignKey(
+        Cell,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name='dead_organisms'
+    )
 
     class Meta:
         verbose_name = 'Мёртвый организм'

@@ -5,8 +5,9 @@ from django.core.management.base import BaseCommand
 
 from core.engine import SimulationEngine
 from core.base_engine import EngineConfig
+from core.models import Cell, Phytoplankton, Zooplankton, DeadOrganism, EventLog
 from core.registry import EngineRegistry
-from engines.microbe import MicrobeEngine
+from engines.carbon.microbe import MicrobeEngine
 
 
 class Command(BaseCommand):
@@ -26,30 +27,29 @@ class Command(BaseCommand):
         height = options['height']
         tick_interval = options['tick_interval']
         max_hours = options['max_hours']
+
         if options['reset']:
-            from core.models import Cell, Organism, DeadOrganism, EventLog
             self.stdout.write('Очистка БД...')
-            Organism.objects.all().delete()
+            Phytoplankton.objects.all().delete()
+            Zooplankton.objects.all().delete()
             DeadOrganism.objects.all().delete()
             EventLog.objects.all().delete()
             Cell.objects.all().delete()
 
-        # Регистрируем движки
         EngineRegistry.register(MicrobeEngine)
 
-        # Конфигурация движков
         configs = {
-            'microbe': EngineConfig(enabled=True),
+            'carbon_microbe': EngineConfig(enabled=True),
         }
 
-        # Создаём движок симуляции
         self.stdout.write(f'[Run {run_id}] Инициализация мира {width}x{height}...')
         engine = SimulationEngine(run_id=run_id, engine_configs=configs)
         engine.initialize_world(width=width, height=height)
 
         ws = engine.world_state
-        self.stdout.write(f'[Run {run_id}] Вода: {len(ws.get_water_cells())}, Суша: {len(ws.get_land_cells())}')
-        self.stdout.write(f'[Run {run_id}] Микробов: {ws.count_organisms_by_type("microbe")}')
+        water_cells = len(ws.get_water_cells())
+        land_cells = len(ws.get_land_cells())
+        self.stdout.write(f'[Run {run_id}] Вода: {water_cells}, Суша: {land_cells}')
         self.stdout.write(f'[Run {run_id}] Запуск симуляции (интервал: {tick_interval}с)...')
         self.stdout.write('=' * 60)
 
@@ -72,12 +72,14 @@ class Command(BaseCommand):
                 ws = engine.tick()
                 hour = ws.hour
 
-                # Вывод статистики каждый час
-                microbes = ws.count_organisms_by_type('microbe')
-                day_night = 'День' if ws.is_day else 'Ночь'
+                phyto = Phytoplankton.objects.filter(alive=True).count()
+                zoo = Zooplankton.objects.filter(alive=True).count()
+                day_night = '☀️ День' if ws.is_day else '🌙 Ночь'
+
                 self.stdout.write(
                     f'[Час {hour:5d}] {day_night} | '
-                    f'Микробы: {microbes:4d} | '
+                    f'Фито: {phyto:4d} | '
+                    f'Зоо: {zoo:4d} | '
                     f'Темп: {ws.temperature:.1f}° | '
                     f'Влаж: {ws.humidity:.1f}%'
                 )

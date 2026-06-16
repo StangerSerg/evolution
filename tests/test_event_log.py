@@ -12,7 +12,7 @@ class TestEventLog:
             hour=10,
             event_type='birth',
             organism_id=1,
-            organism_type='microbe',
+            organism_type='carbon',
             x=5,
             y=5,
             details={'trait': 3, 'energy': 12.0}
@@ -29,7 +29,7 @@ class TestEventLog:
             hour=50,
             event_type='death',
             organism_id=2,
-            organism_type='microbe',
+            organism_type='carbon',
             x=3,
             y=4,
             details={'cause': 'starvation', 'energy_at_death': 0.5}

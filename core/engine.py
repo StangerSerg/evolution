@@ -4,6 +4,7 @@ import random
 from typing import TYPE_CHECKING
 
 from core.chronicler import Chronicler
+from core.models import Cell
 from core.registry import EngineRegistry
 from core.world_state import WorldState
 
@@ -37,7 +38,6 @@ class SimulationEngine:
 
     def initialize_world(self, width: int = 30, height: int = 20, water_ratio: float = 0.5):
         """Создаёт начальное состояние мира"""
-        from core.models import Cell
 
         # Генерируем карту
         cells: dict[tuple[int, int], Cell] = {}
@@ -86,9 +86,6 @@ class SimulationEngine:
                 events = engine.process_hour(ws, ws.hour, ws.is_day)
                 ws.events.extend(events)
 
-        # Обновление питательности
-        self._update_nutrients()
-
         # Климат (раз в сутки, в конце дня)
         if ws.hour % 24 == 12:  # конец дня
             self._process_climate()
@@ -102,16 +99,6 @@ class SimulationEngine:
         self.chronicler.flush()
 
         return ws
-
-    def _update_nutrients(self):
-        ws = self.world_state
-        for cell in ws.cells.values():
-            if cell.is_water:
-                count = len(ws.get_organisms_in_cell(cell.x, cell.y))
-                cell.nutrients = 100.0 / (count / 10.0 + 1)
-            else:
-                cell.nutrients = 0.1
-            cell.save()
 
     def _process_climate(self):
         """Обработка климата в конце дня"""

@@ -33,7 +33,7 @@ class Migration(migrations.Migration):
             name='Organism',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('organism_type', models.CharField(choices=[('microbe', 'Одноклеточное'), ('multicellular', 'Многоклеточное'), ('plant', 'Растение'), ('fungi', 'Мицелий'), ('worm', 'Червь'), ('tetrapod', 'Тетрапод')], default='microbe', max_length=20)),
+                ('organism_type', models.CharField(choices=[('carbon', 'Одноклеточное'), ('multicellular', 'Многоклеточное'), ('plant', 'Растение'), ('fungi', 'Мицелий'), ('worm', 'Червь'), ('tetrapod', 'Тетрапод')], default='carbon', max_length=20)),
                 ('alive', models.BooleanField(default=True)),
                 ('energy', models.FloatField(default=12.0, validators=[django.core.validators.MinValueValidator(0.0)])),
                 ('reserve', models.FloatField(default=0.0, validators=[django.core.validators.MinValueValidator(0.0)])),

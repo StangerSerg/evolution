@@ -12,9 +12,9 @@ class TestSimulationEvent:
             hour=10,
             event_type='birth',
             run_id=1,
-            engine_name='microbe',
+            engine_name='carbon',
             organism_id=42,
-            organism_type='microbe',
+            organism_type='carbon',
             x=5,
             y=5,
             details={'trait': 3}
@@ -22,9 +22,9 @@ class TestSimulationEvent:
         assert event.hour == 10
         assert event.event_type == 'birth'
         assert event.run_id == 1
-        assert event.engine_name == 'microbe'
+        assert event.engine_name == 'carbon'
         assert event.organism_id == 42
-        assert event.organism_type == 'microbe'
+        assert event.organism_type == 'carbon'
         assert event.x == 5
         assert event.y == 5
         assert event.details == {'trait': 3}
@@ -81,7 +81,7 @@ class TestChronicler:
     def test_record_event(self, chronicler):
         """Запись события"""
         chronicler.set_hour(10)
-        chronicler.record('birth', engine_name='microbe', organism_id=1)
+        chronicler.record('birth', engine_name='carbon', organism_id=1)
 
         assert len(chronicler.buffer) == 1
         assert chronicler.buffer[0].event_type == 'birth'
@@ -90,12 +90,12 @@ class TestChronicler:
     def test_counters_update(self, chronicler):
         """Обновление счётчиков"""
         chronicler.set_hour(1)
-        chronicler.record('birth', 'microbe')
-        chronicler.record('birth', 'microbe')
-        chronicler.record('death', 'microbe')
-        chronicler.record('division', 'microbe')
-        chronicler.record('fusion', 'microbe')
-        chronicler.record('migration', 'microbe')
+        chronicler.record('birth', 'carbon')
+        chronicler.record('birth', 'carbon')
+        chronicler.record('death', 'carbon')
+        chronicler.record('division', 'carbon')
+        chronicler.record('fusion', 'carbon')
+        chronicler.record('migration', 'carbon')
         chronicler.record('storm_kill', 'climate')
 
         assert chronicler.counters['total_births'] == 2
@@ -108,13 +108,13 @@ class TestChronicler:
     def test_first_events(self, chronicler):
         """Первое событие каждого типа"""
         chronicler.set_hour(5)
-        chronicler.record('birth', 'microbe')
+        chronicler.record('birth', 'carbon')
 
         chronicler.set_hour(10)
-        chronicler.record('death', 'microbe')
+        chronicler.record('death', 'carbon')
 
         chronicler.set_hour(15)
-        chronicler.record('birth', 'microbe')  # не первое
+        chronicler.record('birth', 'carbon')  # не первое
 
         assert chronicler.first_events['birth'] == 5
         assert chronicler.first_events['death'] == 10
@@ -122,8 +122,8 @@ class TestChronicler:
     def test_flush_saves_to_db(self, db, chronicler):
         """Сброс буфера в БД"""
         chronicler.set_hour(1)
-        chronicler.record('birth', 'microbe', organism_id=1, x=0, y=0)
-        chronicler.record('death', 'microbe', organism_id=2, x=1, y=1)
+        chronicler.record('birth', 'carbon', organism_id=1, x=0, y=0)
+        chronicler.record('death', 'carbon', organism_id=2, x=1, y=1)
 
         chronicler.flush()
 
@@ -134,7 +134,7 @@ class TestChronicler:
     def test_flush_clears_buffer(self, db, chronicler):
         """Сброс очищает буфер"""
         chronicler.set_hour(1)
-        chronicler.record('birth', 'microbe')
+        chronicler.record('birth', 'carbon')
         assert len(chronicler.buffer) == 1
 
         chronicler.flush()
@@ -145,18 +145,18 @@ class TestChronicler:
         c = Chronicler(run_id=1, buffer_size=3, save_to_db=False)
         c.set_hour(1)
 
-        c.record('birth', 'microbe')
-        c.record('birth', 'microbe')
+        c.record('birth', 'carbon')
+        c.record('birth', 'carbon')
         assert len(c.buffer) == 2
 
-        c.record('birth', 'microbe')  # buffer_size=3, должен сбросить
+        c.record('birth', 'carbon')  # buffer_size=3, должен сбросить
         assert len(c.buffer) == 0
 
     def test_get_summary(self, chronicler):
         """Получение сводки"""
         chronicler.set_hour(1)
-        chronicler.record('birth', 'microbe')
-        chronicler.record('death', 'microbe')
+        chronicler.record('birth', 'carbon')
+        chronicler.record('death', 'carbon')
 
         summary = chronicler.get_summary()
         assert 'counters' in summary
@@ -167,14 +167,14 @@ class TestChronicler:
     def test_set_hour(self, chronicler):
         """Установка часа"""
         chronicler.set_hour(42)
-        chronicler.record('birth', 'microbe')
+        chronicler.record('birth', 'carbon')
         assert chronicler.buffer[0].hour == 42
 
     def test_save_to_db_false(self, db):
         """Отключение сохранения в БД"""
         c = Chronicler(run_id=1, save_to_db=False)
         c.set_hour(1)
-        c.record('birth', 'microbe')
+        c.record('birth', 'carbon')
         c.flush()
 
         assert EventLog.objects.count() == 0
@@ -185,11 +185,11 @@ class TestChronicler:
         c2 = Chronicler(run_id=2, save_to_db=True)
 
         c1.set_hour(1)
-        c1.record('birth', 'microbe')
+        c1.record('birth', 'carbon')
         c1.flush()
 
         c2.set_hour(1)
-        c2.record('birth', 'microbe')
+        c2.record('birth', 'carbon')
         c2.flush()
 
         assert EventLog.objects.filter(run_id=1).count() == 1

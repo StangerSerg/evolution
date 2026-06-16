@@ -1,6 +1,8 @@
 from django.core.management.base import BaseCommand
 from django.db import connection
 
+from core.models import Phytoplankton, Zooplankton, DeadOrganism, EventLog, Cell, RunConfig, RunSummary
+
 
 class Command(BaseCommand):
     help = 'Полный сброс симуляции (очистка всех данных и автоинкрементов)'
@@ -9,8 +11,8 @@ class Command(BaseCommand):
         self.stdout.write('Очистка базы данных...')
 
         # Удаляем все записи
-        from core.models import Organism, DeadOrganism, EventLog, Cell, RunConfig, RunSummary
-        Organism.objects.all().delete()
+        Zooplankton.objects.all().delete()
+        Phytoplankton.objects.all().delete()
         DeadOrganism.objects.all().delete()
         EventLog.objects.all().delete()
         Cell.objects.all().delete()

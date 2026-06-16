@@ -1,29 +1,45 @@
 import json
-
 from django.shortcuts import render
 from django.http import JsonResponse
-from core.models import Cell, Organism, DeadOrganism, EventLog
+from django.db.models import Count, F, ExpressionWrapper, FloatField
+from django.db.models.functions import Now
+from core.models import Cell, Phytoplankton, Zooplankton, DeadOrganism, EventLog
 
+from web.utils import get_organism_data
 
 def index(request):
-    cells = Cell.objects.all().order_by('y', 'x')
+    cells = Cell.objects.all().order_by("y", "x")
     max_x = max(c.x for c in cells) + 1 if cells else 0
     max_y = max(c.y for c in cells) + 1 if cells else 0
 
-    # Только количество организмов на клетку (быстро!)
+    phyto_counts = (
+        Phytoplankton.objects.filter(alive=True)
+        .values("cell_id")
+        .annotate(count=Count("id"))
+    )
+    zoo_counts = (
+        Zooplankton.objects.filter(alive=True)
+        .values("cell_id")
+        .annotate(count=Count("id"))
+    )
+    # Счётчики для карты
     cell_counts = {}
-    organisms = Organism.objects.filter(alive=True)
-    for org in organisms.iterator():
-        if org.cell:
-            key = f"{org.cell.x},{org.cell.y}"
-            cell_counts[key] = cell_counts.get(key, 0) + 1
+    cell_positions = {c.id: (c.x, c.y) for c in cells}
+    for item in phyto_counts:
+        pos = cell_positions.get(item["cell_id"])
+        if pos:
+            key = f"{pos[0]},{pos[1]}"
+            cell_counts[key] = cell_counts.get(key, 0) + item["count"]
+
+    for item in zoo_counts:
+        pos = cell_positions.get(item["cell_id"])
+        if pos:
+            key = f"{pos[0]},{pos[1]}"
+            cell_counts[key] = cell_counts.get(key, 0) + item["count"]
 
     stats = {
-        'total_microbes': organisms.filter(organism_type='microbe').count(),
-        'total_plants': organisms.filter(organism_type='plant').count(),
-        'total_fungi': organisms.filter(organism_type='fungi').count(),
-        'total_worms': organisms.filter(organism_type='worm').count(),
-        'total_tetrapods': organisms.filter(organism_type='tetrapod').count(),
+        'total_phyto': Phytoplankton.objects.filter(alive=True).count(),
+        'total_zoo': Zooplankton.objects.filter(alive=True).count(),
     }
 
     return render(request, 'index.html', {
@@ -44,20 +60,13 @@ def cell_detail(request, x, y):
     if not cell:
         return JsonResponse({'error': 'Cell not found'}, status=404)
 
-    # Живые
-    alive = Organism.objects.filter(cell=cell, alive=True).only(
-        'id', 'trait', 'energy', 'birth_hour', 'max_age', 'behavior'
-    )
-    alive_data = []
-    for org in alive:
-        alive_data.append({
-            'id': org.id,
-            'trait': org.trait,
-            'energy': org.energy,
-            'age': current_hour - org.birth_hour,
-            'max_age': org.max_age,
-            'behavior': org.behavior,
-        })
+    # Живые фито
+    phyto_data = get_organism_data(cell.phyto, current_hour, "phyto")
+
+    # Живые зоо
+    zoo_data = get_organism_data(cell.zoo, current_hour, "zoo")
+
+    alive_data = phyto_data + zoo_data
 
     # Мёртвые
     dead = DeadOrganism.objects.filter(x=x, y=y, eaten=False).only(
@@ -75,9 +84,44 @@ def cell_detail(request, x, y):
 
     return JsonResponse({
         'terrain': cell.terrain,
-        'nutrients': cell.nutrients,
+        'oxygen': cell.oxygen,
+        'co2': cell.co2,
+        'organic': cell.organic,
+        'salt': cell.salt,
         'alive_count': len(alive_data),
         'dead_count': len(dead_data),
         'alive': alive_data,
         'dead': dead_data,
+    })
+
+
+def world_summary(request):
+    """API: сводка мира"""
+    phyto_count = Phytoplankton.objects.filter(alive=True).count()
+    zoo_count = Zooplankton.objects.filter(alive=True).count()
+    dead_count = DeadOrganism.objects.filter(eaten=False).count()
+
+    # По trait'ам фито
+    phyto_by_trait = dict(
+        Phytoplankton.objects.filter(alive=True)
+        .values_list('trait')
+        .annotate(count=Count('id'))
+    )
+    zoo_by_trait = dict(
+        Zooplankton.objects.filter(alive=True)
+        .values_list('trait')
+        .annotate(count=Count('id'))
+    )
+
+    last_event = EventLog.objects.order_by('-hour').first()
+    current_hour = last_event.hour if last_event else 0
+
+    return JsonResponse({
+        'phyto': phyto_count,
+        'zoo': zoo_count,
+        'dead': dead_count,
+        'total': phyto_count + zoo_count,
+        'phyto_by_trait': phyto_by_trait,
+        'zoo_by_trait': zoo_by_trait,
+        'hour': current_hour,
     })

@@ -9,7 +9,7 @@ class TestDeadOrganism:
     def test_create_dead_organism(self, db):
         """Создание записи о мёртвом организме"""
         dead = DeadOrganism.objects.create(
-            organism_type='microbe',
+            organism_type='carbon',
             energy=5.0,
             x=3,
             y=7,
@@ -17,7 +17,7 @@ class TestDeadOrganism:
             hour_of_death=42,
             run_id=1
         )
-        assert dead.organism_type == 'microbe'
+        assert dead.organism_type == 'carbon'
         assert dead.energy == 5.0
         assert dead.x == 3
         assert dead.y == 7
@@ -29,7 +29,7 @@ class TestDeadOrganism:
     def test_with_trait(self, db):
         """Мёртвый организм с свойством"""
         dead = DeadOrganism.objects.create(
-            organism_type='microbe',
+            organism_type='carbon',
             trait=3,
             energy=10.0,
             x=0,
@@ -43,7 +43,7 @@ class TestDeadOrganism:
     def test_eaten_default_false(self, db):
         """По умолчанию не съеден"""
         dead = DeadOrganism.objects.create(
-            organism_type='microbe',
+            organism_type='carbon',
             energy=5.0,
             x=0,
             y=0,
@@ -56,7 +56,7 @@ class TestDeadOrganism:
     def test_mark_as_eaten(self, db):
         """Пометка как съеденного"""
         dead = DeadOrganism.objects.create(
-            organism_type='microbe',
+            organism_type='carbon',
             energy=5.0,
             x=0,
             y=0,
@@ -93,7 +93,7 @@ class TestDeadOrganism:
     def test_death_causes(self, db, cause):
         """Разные причины смерти"""
         dead = DeadOrganism.objects.create(
-            organism_type='microbe',
+            organism_type='carbon',
             energy=1.0,
             x=0,
             y=0,
@@ -106,7 +106,7 @@ class TestDeadOrganism:
     def test_negative_energy_not_allowed(self, db):
         """Отрицательная энергия недопустима"""
         dead = DeadOrganism(
-            organism_type='microbe',
+            organism_type='carbon',
             energy=-5.0,
             x=0,
             y=0,
@@ -120,11 +120,11 @@ class TestDeadOrganism:
     def test_multiple_dead_in_same_cell(self, db):
         """В одной клетке может быть несколько трупов"""
         DeadOrganism.objects.create(
-            organism_type='microbe', energy=5.0,
+            organism_type='carbon', energy=5.0,
             x=0, y=0, cause='starvation', hour_of_death=10, run_id=1
         )
         DeadOrganism.objects.create(
-            organism_type='microbe', energy=8.0,
+            organism_type='carbon', energy=8.0,
             x=0, y=0, cause='old_age', hour_of_death=12, run_id=1
         )
         DeadOrganism.objects.create(
@@ -138,7 +138,7 @@ class TestDeadOrganism:
     def test_run_id_default(self, db):
         """run_id по умолчанию = 1"""
         dead = DeadOrganism.objects.create(
-            organism_type='microbe',
+            organism_type='carbon',
             energy=5.0,
             x=0, y=0,
             cause='starvation',
