@@ -21,7 +21,8 @@ class Command(BaseCommand):
 
         # Сброс автоинкрементов (SQLite/PostgreSQL)
         tables = [
-            'core_organism',
+            'core_zooplankton',
+            'core_phytoplankton',
             'core_deadorganism',
             'core_eventlog',
             'core_cell',

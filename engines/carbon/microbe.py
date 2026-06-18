@@ -80,11 +80,12 @@ class MicrobeEngine(BaseEvolutionEngine):
             phyto_count = cell.phyto.filter(alive=True).count()
             delta_o2 = phyto_count * 0.01
             delta_co2 = -phyto_count * 0.01
-
+            print(f"{delta_co2=}")
             # Дыхание зоо: O₂ -> CO₂
             zoo_count = cell.zoo.filter(alive=True).count()
             delta_o2 -= zoo_count * 0.01
             delta_co2 += zoo_count * 0.01
+            print(f"{delta_co2=}")
 
             # Применяем изменения с границами 0-100
             cell.oxygen = max(0.0, min(100.0, cell.oxygen + delta_o2))
@@ -131,7 +132,7 @@ class MicrobeEngine(BaseEvolutionEngine):
             self._reduce_energy(org)
         else:
             cell = org.cell
-            mult = 80 if org.trait == 12 else 40
+            mult = 60 if org.trait == 12 else 30
             clarity = cell.water_clarity
             # чем больше в клетке CO2, тем эффективнее фотосинтез
             gain = clarity * mult * (cell.co2 * 0.01 if cell.co2 else 0.01)
@@ -257,7 +258,7 @@ class MicrobeEngine(BaseEvolutionEngine):
             org.save(update_fields=['parasite_target_phyto', 'parasite_target_zoo'])
 
         # Воруем
-        steal = min((org.energy / 10), target.energy)
+        steal = min((org.energy / 5), target.energy)
         org.energy += steal
         target.energy -= steal
         target.save(update_fields=['energy'])
@@ -497,10 +498,6 @@ class MicrobeEngine(BaseEvolutionEngine):
                 return max(0, phyto - zoo * 2)
             case 21:
                 return cell.dead_organisms.filter(eaten=False).count()
-            case 23:
-                phyto = cell.phyto.filter(alive=True).count()
-                zoo = cell.zoo.filter(alive=True).count()
-                return phyto + zoo
             case 24:
                 return cell.organic
             case _:

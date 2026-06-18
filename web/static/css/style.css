@@ -1,0 +1,81 @@
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #1a1a2e; color: #eee; font-family: monospace;
+    padding: 20px; display: flex; gap: 20px;
+}
+.left { flex: 1; }
+.right {
+    width: 360px; background: #16213e; border-radius: 8px;
+    padding: 15px; position: sticky; top: 20px;
+    height: fit-content; max-height: 90vh; overflow-y: auto;
+}
+
+h1 { margin-bottom: 10px; color: #00ff88; font-size: 22px; }
+h2 { color: #00ccff; font-size: 14px; margin-bottom: 10px; }
+h3 { color: #ffaa00; font-size: 13px; margin-top: 10px; }
+
+.stats { margin-bottom: 15px; font-size: 12px; }
+.stats div { margin: 3px 0; }
+
+.grid { display: inline-block; border: 1px solid #333; }
+.row { display: flex; }
+
+.cell {
+    width: 28px; height: 28px; border: 1px solid #222;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    font-size: 7px; cursor: pointer; line-height: 1.2;
+}
+.cell.water { background: #1a3a5c; }
+.cell.land { background: #3d2b1f; }
+.cell:hover { border-color: #00ff88; }
+.cell.selected { border: 2px solid #ffaa00; }
+
+.cell .phyto { color: #00ff88; }
+.cell .zoo { color: #ff4444; }
+.cell .multi { color: #ffdd00; }
+
+.legend { margin-top: 15px; font-size: 11px; }
+.legend div { margin: 2px 0; }
+
+.organism-card {
+    border-radius: 4px; padding: 6px; margin: 4px 0; font-size: 10px;
+}
+.organism-card.phyto { background: #0a2a0a; border-left: 2px solid #00ff88; }
+.organism-card.zoo { background: #2a0a0a; border-left: 2px solid #ff4444; }
+.organism-card .trait { color: #ffaa00; }
+.organism-card .energy { color: #00ff88; }
+.organism-card .age { color: #888; }
+.organism-card .parasite-link { color: #ff88ff; font-size: 9px; }
+
+.dead-card {
+    background: #2e1a1a; border-radius: 4px; padding: 6px;
+    margin: 4px 0; font-size: 10px; color: #ff6666;
+}
+
+.cell-stats {
+    background: #1a1a2e; border-radius: 4px;
+    padding: 8px; margin: 8px 0; font-size: 11px;
+}
+
+.loading { color: #888; font-size: 11px; text-align: center; padding: 20px; }
+.no-selection { color: #666; font-size: 11px; margin-top: 10px; }
+.section-title {
+    color: #aaa; font-size: 11px; margin-top: 12px;
+    border-top: 1px solid #333; padding-top: 8px;
+}
+
+.trait-tag {
+    display: inline-block; padding: 1px 5px; border-radius: 3px;
+    font-size: 9px; margin-right: 3px;
+}
+.trait-10 { background: #555; color: #ccc; }
+.trait-11 { background: #336; color: #aaf; }
+.trait-12 { background: #363; color: #afa; }
+.trait-13 { background: #663; color: #ffa; }
+.trait-14 { background: #636; color: #faf; }
+.trait-20 { background: #600; color: #faa; }
+.trait-21 { background: #630; color: #fca; }
+.trait-22 { background: #660; color: #ffa; }
+.trait-23 { background: #606; color: #faf; }
+.trait-24 { background: #066; color: #aff; }

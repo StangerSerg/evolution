@@ -4,51 +4,8 @@
     <meta charset="UTF-8">
     <meta http-equiv="refresh" content="60">
     <title>Evolution v0.2</title>
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { background: #1a1a2e; color: #eee; font-family: monospace; padding: 20px; display: flex; gap: 20px; }
-        .left { flex: 1; }
-        .right { width: 340px; background: #16213e; border-radius: 8px; padding: 15px; position: sticky; top: 20px; height: fit-content; max-height: 90vh; overflow-y: auto; }
-        h1 { margin-bottom: 10px; color: #00ff88; font-size: 20px; }
-        h2 { color: #00ccff; font-size: 14px; margin-bottom: 10px; }
-        h3 { color: #ffaa00; font-size: 12px; margin-top: 10px; }
-        .stats { margin-bottom: 15px; font-size: 12px; }
-        .stats div { margin: 3px 0; }
-        .grid { display: inline-block; border: 1px solid #333; }
-        .row { display: flex; }
-        .cell {
-            width: 16px; height: 16px; border: 1px solid #222;
-            display: flex; align-items: center; justify-content: center;
-            font-size: 7px; cursor: pointer;
-        }
-        .cell.water { background: #1a3a5c; }
-        .cell.land { background: #3d2b1f; }
-        .cell:hover { border-color: #00ff88; }
-        .cell.selected { border: 2px solid #ffaa00; }
-        .cell .count { color: #0f0; font-weight: bold; font-size: 7px; }
-        .legend { margin-top: 15px; font-size: 11px; }
-        .organism-card { background: #1a1a2e; border-radius: 4px; padding: 6px; margin: 4px 0; font-size: 10px; }
-        .organism-card.phyto { border-left: 2px solid #00ff88; }
-        .organism-card.zoo { border-left: 2px solid #ff4444; }
-        .organism-card .energy { color: #00ff88; }
-        .organism-card .age { color: #888; }
-        .dead-card { background: #2e1a1a; border-radius: 4px; padding: 6px; margin: 4px 0; font-size: 10px; color: #ff6666; }
-        .cell-stats { background: #1a1a2e; border-radius: 4px; padding: 8px; margin: 8px 0; font-size: 11px; }
-        .loading { color: #888; font-size: 11px; text-align: center; padding: 20px; }
-        .no-selection { color: #666; font-size: 11px; margin-top: 10px; }
-        .section-title { color: #aaa; font-size: 11px; margin-top: 12px; border-top: 1px solid #333; padding-top: 8px; }
-        .trait-tag { display: inline-block; padding: 1px 4px; border-radius: 3px; font-size: 9px; margin-right: 3px; }
-        .trait-10 { background: #555; color: #ccc; }
-        .trait-11 { background: #336; color: #aaf; }
-        .trait-12 { background: #363; color: #afa; }
-        .trait-13 { background: #663; color: #ffa; }
-        .trait-14 { background: #636; color: #faf; }
-        .trait-20 { background: #600; color: #faa; }
-        .trait-21 { background: #630; color: #fca; }
-        .trait-22 { background: #660; color: #ffa; }
-        .trait-23 { background: #606; color: #faf; }
-        .trait-24 { background: #066; color: #aff; }
-    </style>
+    {% load static %}
+    <link rel="stylesheet" href="{% static 'css/style.css' %}">
 </head>
 <body>
     <div class="left">
@@ -64,18 +21,16 @@
                             {% endif %}
                         {% endfor %}
                     "
-                    data-x="{{ x }}"
-                    data-y="{{ y }}"
+                    data-x="{{ x }}" data-y="{{ y }}"
                     onclick="selectCell({{ x }}, {{ y }})"
                     id="cell-{{ x }}-{{ y }}">
-                        <span class="count" id="count-{{ x }}-{{ y }}"></span>
                     </div>
                 {% endfor %}
             </div>
             {% endfor %}
         </div>
         <div class="legend">
-            <div>🟦 Вода &nbsp; 🟫 Суша &nbsp; 🟢 Цифра = организмы</div>
+            <div><span style="color:#0f0;">🟢</span> Фито &nbsp; <span style="color:#f44;">🔴</span> Зоо &nbsp; <span style="color:#ff0;">🟡</span> Много</div>
             <div style="color:#888;font-size:10px;">🖱 Кликни на ячейку для деталей</div>
         </div>
     </div>
@@ -85,91 +40,17 @@
         <div class="stats">
             <div>🟢 Фитопланктон: <span id="stat-phyto">{{ stats.total_phyto }}</span></div>
             <div>🔴 Зоопланктон: <span id="stat-zoo">{{ stats.total_zoo }}</span></div>
+            <div>🟡 Многоклеточные: <span id="stat-multi">{{ stats.total_multi }}</span></div>
         </div>
 
         <h2>🔍 Выбранная ячейка</h2>
-        <div id="selected-info" class="no-selection">
-            Кликни на ячейку карты
-        </div>
+        <div id="selected-info" class="no-selection">Кликни на ячейку карты</div>
     </div>
 
     <script>
-        const cellCounts = {{ cell_counts_json|safe }};
-        const traitNames = {
-            10: 'Эукариот', 11: 'Выносливость', 12: 'Быстрый рост',
-            13: 'Синергия', 14: 'Аккумулятор',
-            20: 'Хищник', 21: 'Падальщик', 22: 'Универсал',
-            23: 'Паразит', 24: 'Фильтратор',
-        };
-
-        for (const [key, count] of Object.entries(cellCounts)) {
-            const [x, y] = key.split(',');
-            const el = document.getElementById('count-' + x + '-' + y);
-            if (el && count > 0) el.textContent = count;
-        }
-
-        function selectCell(x, y) {
-            document.querySelectorAll('.cell').forEach(el => el.classList.remove('selected'));
-            const el = document.getElementById('cell-' + x + '-' + y);
-            if (el) el.classList.add('selected');
-
-            const info = document.getElementById('selected-info');
-            info.innerHTML = '<div class="loading">Загрузка...</div>';
-
-            fetch('/api/cell/' + x + '/' + y + '/')
-                .then(r => r.json())
-                .then(data => {
-                    const terrainName = data.terrain === 'water' ? 'Вода' : 'Суша';
-                    const terrainIcon = data.terrain === 'water' ? '🟦' : '🟫';
-
-                    let html = '<h3>' + terrainIcon + ' (' + x + ', ' + y + ') — ' + terrainName + '</h3>';
-                    html += '<div class="cell-stats">';
-                    html += '<div>🫧 O₂: ' + data.oxygen.toFixed(1) + '%</div>';
-                    html += '<div>💨 CO₂: ' + data.co2.toFixed(1) + '%</div>';
-                    html += '<div>🧪 Органика: ' + data.organic.toFixed(1) + '%</div>';
-                    html += '<div>🟢 Фито: ' + data.alive.filter(o => o.type==='phyto').length + ' | 🔴 Зоо: ' + data.alive.filter(o => o.type==='zoo').length + ' | 💀: ' + data.dead_count + '</div>';
-                    html += '</div>';
-
-                    if (data.alive.length > 0) {
-                        html += '<div class="section-title">Живые (' + data.alive.length + ')</div>';
-                        data.alive.forEach(org => {
-                            const icon = org.type === 'phyto' ? '🟢' : '🔴';
-                            html += '<div class="organism-card ' + org.type + '">';
-                            html += '<div><span class="trait-tag trait-' + org.trait + '">' + (traitNames[org.trait] || org.trait) + '</span> ' + icon + ' #' + org.id + '</div>';
-                            html += '<div class="energy">⚡ ' + org.energy.toFixed(1) + (org.reserve > 0 ? ' (🔋' + org.reserve.toFixed(1) + ')' : '') + '</div>';
-                            html += '<div class="age">🎂 ' + org.age + 'ч / ' + org.max_age + 'ч</div>';
-                            html += '</div>';
-                        });
-                    }
-
-                    if (data.dead.length > 0) {
-                        html += '<div class="section-title">Мёртвые (' + data.dead.length + ')</div>';
-                        data.dead.slice(0, 10).forEach(d => {
-                            html += '<div class="dead-card">';
-                            html += '<div>💀 ' + d.type + ' (' + (traitNames[d.trait]||'Нет') + ')</div>';
-                            html += '<div>Энергия: ' + d.energy.toFixed(1) + ' | ' + d.cause + '</div>';
-                            html += '<div style="font-size:9px;">Час: ' + d.hour + '</div>';
-                            html += '</div>';
-                        });
-                        if (data.dead.length > 10) {
-                            html += '<div style="color:#888;font-size:10px;">... и ещё ' + (data.dead.length - 10) + '</div>';
-                        }
-                    }
-
-                    info.innerHTML = html;
-                });
-        }
-
-        // Автообновление сводки
-        function loadSummary() {
-            fetch('/api/summary/')
-                .then(r => r.json())
-                .then(data => {
-                    document.getElementById('stat-phyto').textContent = data.phyto;
-                    document.getElementById('stat-zoo').textContent = data.zoo;
-                });
-        }
-        setInterval(loadSummary, 60000);
+        const phytoCounts = {{ phyto_json|safe }};
+        const zooCounts = {{ zoo_json|safe }};
     </script>
+    <script src="{% static 'js/app.js' %}"></script>
 </body>
 </html>

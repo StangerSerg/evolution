@@ -5,7 +5,7 @@ from django.db.models import Count, F, ExpressionWrapper, FloatField
 from django.db.models.functions import Now
 from core.models import Cell, Phytoplankton, Zooplankton, DeadOrganism, EventLog
 
-from web.utils import get_organism_data
+from web.utils import build_counts, get_organism_data
 
 def index(request):
     cells = Cell.objects.all().order_by("y", "x")
@@ -23,19 +23,15 @@ def index(request):
         .annotate(count=Count("id"))
     )
     # Счётчики для карты
-    cell_counts = {}
     cell_positions = {c.id: (c.x, c.y) for c in cells}
-    for item in phyto_counts:
-        pos = cell_positions.get(item["cell_id"])
-        if pos:
-            key = f"{pos[0]},{pos[1]}"
-            cell_counts[key] = cell_counts.get(key, 0) + item["count"]
-
-    for item in zoo_counts:
-        pos = cell_positions.get(item["cell_id"])
-        if pos:
-            key = f"{pos[0]},{pos[1]}"
-            cell_counts[key] = cell_counts.get(key, 0) + item["count"]
+    phyto_counts = build_counts(
+        Phytoplankton.objects.filter(alive=True).values("cell_id").annotate(count=Count("id")),
+        cell_positions
+    )
+    zoo_counts = build_counts(
+        Zooplankton.objects.filter(alive=True).values("cell_id").annotate(count=Count("id")),
+        cell_positions
+    )
 
     stats = {
         'total_phyto': Phytoplankton.objects.filter(alive=True).count(),
@@ -47,7 +43,8 @@ def index(request):
         'max_x': range(max_x),
         'max_y': range(max_y),
         'stats': stats,
-        'cell_counts_json': json.dumps(cell_counts, ensure_ascii=False),
+        'phyto_json': json.dumps(phyto_counts),
+        'zoo_json': json.dumps(zoo_counts),
     })
 
 
