@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import math
 import random
 from typing import TYPE_CHECKING
+
+from django.db.models import Count
 
 from core.base_engine import BaseEvolutionEngine
 from core.evolution_director import EvolutionDirector
@@ -75,24 +78,40 @@ class MicrobeEngine(BaseEvolutionEngine):
             self._kill(ws, org, 'old_age')
 
     def _update_environment(self, ws: WorldState, current_hour: int):
-        for cell in ws.get_water_cells():
-            # Фотосинтез: CO₂ -> O₂
-            phyto_count = cell.phyto.filter(alive=True).count()
-            delta_o2 = phyto_count * 0.01
-            delta_co2 = -phyto_count * 0.01
-            print(f"{delta_co2=}")
-            # Дыхание зоо: O₂ -> CO₂
-            zoo_count = cell.zoo.filter(alive=True).count()
-            delta_o2 -= zoo_count * 0.01
-            delta_co2 += zoo_count * 0.01
-            print(f"{delta_co2=}")
+        # Агрегация фито по клеткам
+        phyto_by_cell = dict(
+            Phytoplankton.objects.filter(alive=True)
+            .values('cell_id')
+            .annotate(count=Count('id'))
+            .values_list('cell_id', 'count')
+        )
 
-            # Применяем изменения с границами 0-100
+        # Агрегация зоо по клеткам
+        zoo_by_cell = dict(
+            Zooplankton.objects.filter(alive=True)
+            .values('cell_id')
+            .annotate(count=Count('id'))
+            .values_list('cell_id', 'count')
+        )
+
+        # Обновление O₂ и CO₂
+        cells_to_update = []
+        for cell in ws.get_water_cells():
+            phyto_count = phyto_by_cell.get(cell.id, 0)
+            zoo_count = zoo_by_cell.get(cell.id, 0)
+
+            delta_o2 = phyto_count * 0.01 - zoo_count * 0.01
+            delta_co2 = zoo_count * 0.01 - phyto_count * 0.01
+
             cell.oxygen = max(0.0, min(100.0, cell.oxygen + delta_o2))
             cell.co2 = max(0.0, min(100.0, cell.co2 + delta_co2))
-            cell.save(update_fields=['oxygen', 'co2'])
+            cells_to_update.append(cell)
 
-        # Гниение падали
+        # 4. Батчевое обновление
+        if cells_to_update:
+            Cell.objects.bulk_update(cells_to_update, ['oxygen', 'co2'])
+
+        # 5. Гниение падали
         self._decay_dead(ws, current_hour)
 
     # СПАВН
@@ -109,22 +128,40 @@ class MicrobeEngine(BaseEvolutionEngine):
 
     def _spawn_phyto(self, ws: WorldState, cell):
         org = Phytoplankton.objects.create(
-            cell=cell, energy=12.0, birth_hour=ws.hour,
-            max_age=random.randint(24, 72), run_id=ws.run_id,
+            cell=cell,
+            energy=12.0,
+            birth_hour=ws.hour,
+            max_age=random.randint(24, 72),
+            run_id=ws.run_id,
             trait=10,
         )
-        ws.log_event('birth', self.name, organism_id=org.id,
-                     x=cell.x, y=cell.y, details={'type': 'phyto', 'trait': 10})
+        ws.log_event(
+            'birth',
+            self.name,
+            organism_id=org.id,
+            x=cell.x,
+            y=cell.y,
+            details={'type': 'phyto', 'trait': 10}
+        )
 
     def _spawn_zoo(self, ws: WorldState, cell):
         trait = self.evolution.choose_trait(cell, is_phyto=False)
         org = Zooplankton.objects.create(
-            cell=cell, energy=12.0, birth_hour=ws.hour,
-            max_age=random.randint(24, 72), run_id=ws.run_id,
+            cell=cell,
+            energy=12.0,
+            birth_hour=ws.hour,
+            max_age=random.randint(24, 72),
+            run_id=ws.run_id,
             trait=trait,
         )
-        ws.log_event('birth', self.name, organism_id=org.id,
-                     x=cell.x, y=cell.y, details={'type': 'zoo', 'trait': trait})
+        ws.log_event(
+            'birth',
+            self.name,
+            organism_id=org.id,
+            x=cell.x,
+            y=cell.y,
+            details={'type': 'zoo', 'trait': trait}
+        )
 
     # ФИТОПЛАНКТОН
     def _process_phyto(self, org, is_day: bool):
@@ -138,9 +175,9 @@ class MicrobeEngine(BaseEvolutionEngine):
             gain = clarity * mult * (cell.co2 * 0.01 if cell.co2 else 0.01)
             org.energy += gain
 
-            if org.trait == 13:
+            if org.trait == 13 and is_day:
                 buddies = cell.phyto.filter(alive=True, trait=13).exclude(id=org.id).count()
-                org.energy += buddies / 5
+                org.energy += math.log2(buddies + 1)
 
             if org.trait == 14 and org.energy > 10:
                 excess = org.energy - 10
@@ -171,8 +208,12 @@ class MicrobeEngine(BaseEvolutionEngine):
             run_id=ws.run_id, trait=child_trait,
         )
         events.append({'type': 'division', 'parent': parent.id, 'child': child.id})
-        ws.log_event('division', self.name, organism_id=parent.id,
-                     details={'child_id': child.id, 'trait': child_trait})
+        ws.log_event(
+            'division',
+            self.name,
+            organism_id=parent.id,
+            details={'child_id': child.id, 'trait': child_trait}
+        )
 
     # ЗООПЛАНКТОН
     def _process_zoo(self, org, is_day, ws):
@@ -183,10 +224,13 @@ class MicrobeEngine(BaseEvolutionEngine):
             self._kill(ws, org, 'asphyxiation')
             return
 
+        # Адаптация поведения
+        self._adapt_zoo_behavior(org)
+
         if not is_day:
             self._reduce_energy(org)
 
-        if org.energy < 15.0 or org.trait == 23:
+        if org.energy < 15.0 or org.trait in (23, 24):
             self._feed_zoo(org)
 
         org.save(update_fields=['energy'])
@@ -222,7 +266,7 @@ class MicrobeEngine(BaseEvolutionEngine):
         if not dead_list:
             return False
         target = dead_list[0]
-        org.energy += target.energy * efficiency
+        org.energy += 3.0 + target.energy * efficiency
         target.eaten = True
         target.save(update_fields=['eaten'])
         self._add_organic(org.cell, 0.1)
@@ -283,19 +327,69 @@ class MicrobeEngine(BaseEvolutionEngine):
         parent.save(update_fields=['energy'])
 
         child = Zooplankton.objects.create(
-            cell=parent.cell, energy=parent.energy,
-            birth_hour=ws.hour, max_age=random.randint(24, 72),
-            run_id=ws.run_id, trait=parent.trait,
+            cell=parent.cell,
+            energy=parent.energy,
+            birth_hour=ws.hour,
+            max_age=random.randint(24, 72),
+            run_id=ws.run_id,
+            trait=self._mutate_zoo_trait(parent),
         )
-        events.append({'type': 'division', 'parent': parent.id, 'child': child.id})
-        ws.log_event('division', self.name, organism_id=parent.id,
-                     details={'child_id': child.id, 'trait': parent.trait})
+        events.append(
+            {'type': 'division',
+             'parent': parent.id,
+             'child': child.id
+             }
+        )
+        ws.log_event(
+            'division',
+            self.name,
+            organism_id=parent.id,
+            details={'child_id': child.id, 'trait': parent.trait}
+        )
 
     def _reduce_energy(self, org):
         cost = 0.5 if org.trait == 11 else 1.0
         org.energy -= cost
         org.save(update_fields=['energy'])
 
+    def _mutate_zoo_trait(self, parent) -> int:
+        if parent.trait not in (20, 22):
+            return parent.trait
+
+        cell = parent.cell
+        organic_ratio = cell.organic / 100.0
+        zoo_count = cell.zoo.filter(alive=True).count()
+        phyto_count = cell.phyto.filter(alive=True).count()
+        ratio_factor = min(1.0, zoo_count / max(phyto_count, 1) / 10.0)
+
+        if random.random() < organic_ratio * ratio_factor * 0.1:
+            return 24 if organic_ratio > 0.5 else 21
+
+        return parent.trait
+
+    def _adapt_zoo_behavior(self, org):
+        """Адаптация поведения зоопланктона при изменении условий"""
+        cell = org.cell
+
+        # Хищник → Универсал: если в клетке только хищники и есть падаль
+        if org.trait == 20:
+            phyto_count = cell.phyto.filter(alive=True).count()
+            dead_count = cell.dead_organisms.filter(eaten=False).count()
+            if phyto_count == 0 and dead_count > 0:
+                if random.random() < 0.3:  # 30% шанс за тик
+                    org.trait = 22
+                    org.save(update_fields=['trait'])
+                    return
+
+        # Универсал → Фильтратор: нет еды, много органики
+        if org.trait == 22:
+            phyto_count = cell.phyto.filter(alive=True).count()
+            dead_count = cell.dead_organisms.filter(eaten=False).count()
+            if phyto_count == 0 and dead_count == 0 and cell.organic > 50:
+                if random.random() < 0.3:
+                    org.trait = 24
+                    org.save(update_fields=['trait'])
+                    return
 
     # СМЕРТЬ
     def _kill(self, ws, org, cause: str):
@@ -311,8 +405,11 @@ class MicrobeEngine(BaseEvolutionEngine):
             organism_type='phyto' if org.is_phyto else 'zoo',
             trait=org.trait,
             energy=org.energy,
-            x=org.cell.x, y=org.cell.y,
-            cause=cause, hour_of_death=org.death_hour or 0,
+            x=org.cell.x,
+            y=org.cell.y,
+            cell=org.cell,
+            cause=cause,
+            hour_of_death=org.death_hour or 0,
             run_id=org.run_id,
         )
 
@@ -356,29 +453,54 @@ class MicrobeEngine(BaseEvolutionEngine):
             self._migrate_zoo(org, ws)
 
     def _crowding_push(self, ws):
+        moves = []  # [(org, target_cell), ...]
+
         for cell in ws.get_water_cells():
-            if not cell.is_full():
+            total = cell.get_organisms_count()
+            if total <= 100:
                 continue
 
+            excess = total - 100
+            push_count = max(1, excess // 100)
+
+            # Слабейшие — первые push_count
             all_orgs = (
-                    list(cell.phyto.filter(alive=True).only('id', 'energy', 'cell_id')) +
-                    list(cell.zoo.filter(alive=True).only('id', 'energy', 'cell_id'))
+                list(cell.phyto.filter(alive=True).only('id', 'energy', 'cell_id')) +
+                list(
+                    cell.zoo.filter(alive=True)
+                    .only('id', 'energy', 'cell_id')
+                    .exclude(trait=23)
+                )
             )
-            weakest = min(all_orgs, key=lambda o: o.energy)
+            all_orgs.sort(key=lambda o: o.energy)
+            weaklings = all_orgs[:push_count]
 
-            # Ищем соседнюю клетку с наименьшей заполненностью
-            best_neighbor = None
-            best_count = cell.get_organisms_count()
-            for n in cell.get_neighbors(ws.cells):
-                if n.is_water:
-                    count = n.get_organisms_count()
-                    if count < best_count:
-                        best_count = count
-                        best_neighbor = n
+            # Ищем самую свободную соседнюю клетку
+            neighbors = [n for n in cell.get_neighbors(ws.cells) if n.is_water]
+            if not neighbors:
+                continue
 
-            if best_neighbor:
-                weakest.cell = best_neighbor
-                weakest.save(update_fields=['cell'])
+            best_neighbor = min(neighbors, key=lambda n: n.get_organisms_count())
+
+            for org in weaklings:
+                moves.append((org, best_neighbor))
+
+        # Батчевое обновление
+        if moves:
+            for org, target in moves:
+                org.cell = target
+            # Обновляем всех разом
+            phyto_moves = [(org, target) for org, target in moves if isinstance(org, Phytoplankton)]
+            zoo_moves = [(org, target) for org, target in moves if isinstance(org, Zooplankton)]
+
+            if phyto_moves:
+                Phytoplankton.objects.bulk_update(
+                    [org for org, _ in phyto_moves], ['cell']
+                )
+            if zoo_moves:
+                Zooplankton.objects.bulk_update(
+                    [org for org, _ in zoo_moves], ['cell']
+                )
 
     def _migrate_phyto(self, org, ws):
         current = org.cell
@@ -411,7 +533,7 @@ class MicrobeEngine(BaseEvolutionEngine):
                 return
 
         # Если в клетке есть добыча и кислород — остаёмся
-        if current.oxygen > 0 and self._targets(current, org.trait) > 0:
+        if current.oxygen > 5 and self._targets(current, org.trait) > 0:
             return
 
         # Ищем добычу в радиусе 5 клеток
@@ -492,12 +614,14 @@ class MicrobeEngine(BaseEvolutionEngine):
     @staticmethod
     def _targets(cell, trait):
         match trait:
-            case x if x in (20, 22):
+            case 20 | 22:
                 phyto = cell.phyto.filter(alive=True).count()
                 zoo = cell.zoo.filter(alive=True).count()
-                return max(0, phyto - zoo * 2)
+                return max(0, phyto - zoo * 10)
             case 21:
-                return cell.dead_organisms.filter(eaten=False).count()
+                dead = cell.dead_organisms.filter(eaten=False).count()
+                zoo = cell.zoo.filter(alive=True, trait=21).count()
+                return dead - zoo
             case 24:
                 return cell.organic
             case _:

@@ -8,16 +8,16 @@ class Command(BaseCommand):
     help = 'Полный сброс симуляции (очистка всех данных и автоинкрементов)'
 
     def handle(self, *args, **options):
-        self.stdout.write('Очистка базы данных...')
+        self.stdout.write('Очистка БД...')
 
-        # Удаляем все записи
-        Zooplankton.objects.all().delete()
-        Phytoplankton.objects.all().delete()
-        DeadOrganism.objects.all().delete()
-        EventLog.objects.all().delete()
-        Cell.objects.all().delete()
-        RunConfig.objects.all().delete()
-        RunSummary.objects.all().delete()
+        with connection.cursor() as cursor:
+            cursor.execute("DELETE FROM core_zooplankton")
+            cursor.execute("DELETE FROM core_phytoplankton")
+            cursor.execute("DELETE FROM core_deadorganism")
+            cursor.execute("DELETE FROM core_cell")
+            cursor.execute("DELETE FROM core_eventlog")
+            cursor.execute("DELETE FROM core_runconfig")
+            cursor.execute("DELETE FROM core_runsummary")
 
         # Сброс автоинкрементов (SQLite/PostgreSQL)
         tables = [

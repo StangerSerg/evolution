@@ -36,16 +36,9 @@ class EvolutionDirector:
 
     def _calculate_phyto_weights(self, cell: Cell) -> dict[int, float]:
         """
-        Веса для фитопланктона.
-        Каждый trait получает множитель 0.1..3.0 в зависимости от условий.
-
-        11 Выносливость:  (1 - O₂/100) × 3 — пик при 0% O2
-        12 Быстрый рост:  CO₂/100 × clarity × 3 — пик при 100% CO2, чистой воде
-        13 Синергия:      density × 3  — пик при высокой плотности
-        14 Аккумулятор:   org/100 × (1-clarity) × 3 — пик при кризисе
-        10 Эукариот:        0.3 × (1 - density×0.7) — штраф при плотности
+        Экологическая сукцессия фитопланктона.
+        Все стартуют с равной базы, множители зависят от условий.
         """
-        o2_ratio = cell.oxygen / 100.0
         co2_ratio = cell.co2 / 100.0
         org_ratio = cell.organic / 100.0
         clarity = cell.water_clarity
@@ -55,25 +48,32 @@ class EvolutionDirector:
 
         weights = {10: 1.0, 11: 1.0, 12: 1.0, 13: 1.0, 14: 1.0}
 
-        # 11 Выносливость: мутная вода (низкая прозрачность)
-        # При clarity = 0.1  -> (1 - 0.1) * 3 = 2.7, при clarity = 1.0 -> 0.1
-        weights[11] *= max(0.1, (1.0 - clarity) * 3.0)
+        # 12 Быстрый рост: чистая вода + хороший CO₂ + низкая плотность
+        if clarity > 0.6 and co2_ratio > 0.2 and global_density < 0.5:
+            weights[12] *= 5.0
+        elif clarity < 0.3 or global_density > 0.7:
+            weights[12] *= 0.2
 
-        # 12 Быстрый рост: высокий CO2 + чистая вода
-        # При CO2 = 100%, clarity = 1.0 -> 1.0 * 1.0 * 3 = 3.0
-        weights[12] *= max(0.1, co2_ratio * clarity * 3.0)
+        # 11 Выносливость: умеренное загрязнение ИЛИ высокий CO₂
+        if (0.3 < clarity < 0.8) or co2_ratio > 0.7:
+            weights[11] *= 3.0
+        elif clarity > 0.9 and co2_ratio < 0.3:
+            weights[11] *= 0.3
 
-        # 13 Синергия: высокая глобальная плотность
-        # При density = 1.0 -> 3.0, при density = 0 -> 0.1
-        weights[13] *= max(0.1, global_density * 3.0)
+        # 13 Синергия: высокая плотность, но не кризис
+        if global_density > 0.3 and clarity > 0.3:
+            weights[13] *= 4.0
+        else:
+            weights[13] *= 0.2
 
-        # 14 Аккумулятор: высокая органика + мутная вода в клетке
-        # При organic = 100%, clarity = 0.1 -> 1.0 * 0.9 * 3 = 2.7
-        weights[14] *= max(0.1, org_ratio * (1.0 - clarity) * 3.0)
+        # 14 Аккумулятор: кризис (мутная вода или высокая органика + плотность)
+        if clarity < 0.3 or (org_ratio > 0.5 and global_density > 0.6):
+            weights[14] *= 6.0
+        else:
+            weights[14] *= 0.1
 
-        # 10 Эукариот: штраф от глобальной плотности
-        # При density=0 -> 0.3, при density=1.0 -> 0.09
-        weights[10] *= max(0.1, 0.3 * (1.0 - global_density * 0.7))
+        # 10 Эукариот: всегда штраф
+        weights[10] *= 0.3
 
         return weights
 
@@ -85,38 +85,47 @@ class EvolutionDirector:
     def _calculate_zoo_weights(self, cell: Cell) -> dict[int, float]:
         """
         Веса для зоопланктона.
-        Каждый trait получает множитель 1.0..6.0 в зависимости от условий.
+        Каждый trait получает множитель в зависимости от условий.
+        На старте (без фито/падали) все равны → рандом.
+        При появлении условий — явные лидеры.
 
-        20 Хищник:      1 + phyto_factor * 5   — пик при 50+ фито
-        21 Падальщик:   1 + dead_factor * 5    — пик при 50+ мёртвых
-        22 Универсал:   1 + avg(phyto,dead) * 3 — универсал слабее специалистов
-        23 Паразит:     1 + density * 5        — пик при высокой плотности
-        24 Фильтратор:  1 + organic/100 * 5    — пик при высокой органике в клетке
+        20 Хищник:      3 + phyto_factor * 3   — пик x6 при 50+ фито, x0.3 без фито
+        21 Падальщик:   2 + dead_factor * 4    — пик x6 при 50+ мёртвых, x0.3 без падали
+        22 Универсал:   всегда x1.5            — стабильный середняк
+        23 Паразит:     2 + density * 4        — пик x6 при density=1.0, x0.1 при низкой
+        24 Фильтратор:  2 + organic_ratio * 4  — пик x6 при organic=100%, x0.1 без органики
         """
         stats = self._get_global_stats()
         organic_ratio = cell.organic / 100.0
 
         weights = {20: 1.0, 21: 1.0, 22: 1.0, 23: 1.0, 24: 1.0}
 
-        # 20 Хищник: много фито глобально
-        # При 50+ фито: 1 + 1.0 * 5 = 6.0
-        weights[20] *= 1.0 + stats['phyto_factor'] * 5.0
+        # 20 Хищник: доминирует при наличии фито
+        if stats['phyto_factor'] > 0:
+            weights[20] *= 3.0 + stats['phyto_factor'] * 3.0
+        else:
+            weights[20] *= 0.3
 
-        # 21 Падальщик: много мёртвых глобально
-        # При 50+ dead: 1 + 1.0 * 5 = 6.0
-        weights[21] *= 1.0 + stats['dead_factor'] * 5.0
+        # 21 Падальщик: много мёртвых
+        if stats['dead_factor'] > 0.2:
+            weights[21] *= 2.0 + stats['dead_factor'] * 4.0
+        else:
+            weights[21] *= 0.3
 
-        # 22 Универсал: всего понемногу
-        # Специалисты (x6) сильнее универсала (x4) в своих нишах
-        weights[22] *= 1.0 + (stats['phyto_factor'] + stats['dead_factor']) / 2 * 3.0
+        # 22 Универсал: всегда стабилен
+        weights[22] *= 1.5
 
-        # 23 Паразит: высокая глобальная плотность живых
-        # При density=1.0: 1 + 1.0 * 5 = 6.0
-        weights[23] *= 1.0 + stats['density'] * 5.0
+        # 23 Паразит: высокая плотность
+        if stats['density'] > 0.3:
+            weights[23] *= 2.0 + stats['density'] * 4.0
+        else:
+            weights[23] *= 0.1
 
         # 24 Фильтратор: много органики в клетке
-        # При organic=100%: 1 + 1.0 * 5 = 6.0
-        weights[24] *= (1.0 + organic_ratio * 5.0) if organic_ratio else 0
+        if organic_ratio > 0.3:
+            weights[24] *= 2.0 + organic_ratio * 4.0
+        else:
+            weights[24] *= 0.1
 
         return weights
 
